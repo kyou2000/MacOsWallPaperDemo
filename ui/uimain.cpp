@@ -468,6 +468,9 @@ static std::string getRealExecPath(){
     if (!realpath(buffer, resolved)) return ".";
 
     fs::path p = fs::canonical(buffer);
+    if (p.parent_path().filename() == "MacOS") {
+        return p.parent_path();
+    }
     while (p.has_parent_path()) {
         if (p.extension() == ".app")
             return p.parent_path();
@@ -483,9 +486,9 @@ static bool fileIsExist(const std::string& path){
 
 int main(int argc, char* argv[]){
     // 定位子进程程序位置
-    std::string root = getRealExecPath();
-    std::string childPath = root + "/WallPaperRenderer";
-    std::string cfgPath = root + "/../config/wallpaper_cfg.json";
+    fs::path root = getRealExecPath();
+    fs::path childPath = root / "WallPaperRenderer";
+    fs::path cfgPath = root.parent_path() / "Resources" / "config" / "wallpaper_cfg.json";
 
 #ifdef ENABLE_LOGGING
     // 初始化日志

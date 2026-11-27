@@ -52,3 +52,57 @@ target_link_libraries(WallPaperRenderer PRIVATE
     "-framework Cocoa"
     "-framework CoreGraphics"
 )
+# 添加编译着色器命令以及编译产物复制到bubdle中
+if(APPLE)
+    set(WALLPAPER_RENDERER_BUNDLE_PATH
+        "${CMAKE_SOURCE_DIR}/build/WallPapertest.app/Contents/MacOS/WallPaperRenderer")
+    add_custom_command(
+        OUTPUT "${WALLPAPER_RENDERER_BUNDLE_PATH}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:WallPaperRenderer>
+                "${WALLPAPER_RENDERER_BUNDLE_PATH}"
+        DEPENDS WallPaperRenderer
+        VERBATIM
+    )
+    add_custom_target(CopyRendererToBundle ALL
+        DEPENDS "${WALLPAPER_RENDERER_BUNDLE_PATH}"
+    )
+
+    set(WALLPAPER_SHADER_BUNDLE_PATH
+        "${CMAKE_SOURCE_DIR}/build/WallPapertest.app/Contents/shader/background.metallib")
+    set(WALLPAPER_SHADER_BUILD_DIR "${CMAKE_BINARY_DIR}/shader")
+    set(WALLPAPER_SHADER_AIR_PATH "${WALLPAPER_SHADER_BUILD_DIR}/background.air")
+    set(WALLPAPER_SHADER_METALLIB_PATH "${WALLPAPER_SHADER_BUILD_DIR}/background.metallib")
+    set(WALLPAPER_SHADER_SOURCE_PATH "${CMAKE_SOURCE_DIR}/shader/background.metal")
+    set(WALLPAPER_SHADER_MODULE_CACHE "${WALLPAPER_SHADER_BUILD_DIR}/module-cache")
+    add_custom_command(
+        OUTPUT "${WALLPAPER_SHADER_AIR_PATH}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${WALLPAPER_SHADER_BUILD_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${WALLPAPER_SHADER_MODULE_CACHE}"
+        COMMAND xcrun -sdk macosx metal -c
+                "${WALLPAPER_SHADER_SOURCE_PATH}"
+                -fmodules-cache-path="${WALLPAPER_SHADER_MODULE_CACHE}"
+                -o "${WALLPAPER_SHADER_AIR_PATH}"
+        DEPENDS "${WALLPAPER_SHADER_SOURCE_PATH}"
+        VERBATIM
+    )
+    add_custom_command(
+        OUTPUT "${WALLPAPER_SHADER_METALLIB_PATH}"
+        COMMAND xcrun -sdk macosx metal
+                "${WALLPAPER_SHADER_AIR_PATH}"
+                -o "${WALLPAPER_SHADER_METALLIB_PATH}"
+        DEPENDS "${WALLPAPER_SHADER_AIR_PATH}"
+        VERBATIM
+    )
+    add_custom_command(
+        OUTPUT "${WALLPAPER_SHADER_BUNDLE_PATH}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${WALLPAPER_SHADER_METALLIB_PATH}"
+                "${WALLPAPER_SHADER_BUNDLE_PATH}"
+        DEPENDS "${WALLPAPER_SHADER_METALLIB_PATH}"
+        VERBATIM
+    )
+    add_custom_target(CopyShaderToBundle ALL
+        DEPENDS "${WALLPAPER_SHADER_BUNDLE_PATH}"
+    )
+endif()
