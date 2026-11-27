@@ -7,4 +7,5 @@ config/*
 texture/
 video/
 *.sh
+*.log
 .DS_Store
