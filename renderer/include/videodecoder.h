@@ -5,22 +5,36 @@
 #include "framesolt.h"
 
 namespace Render{
+    class VideoRender{
+        public:
+            VideoRender() = default;
+            ~VideoRender() = default;
+
+        public:
+            virtual int loadVideo(const char* path, void *data) = 0;
+            virtual void startDecodeThread() = 0;
+            virtual void stopDecodeThread() = 0;
+            virtual void clean() = 0;
+    };
+    
+    
     struct MetalTextureBind{
         void *cvTexture = nullptr;
         void *mtlTexture = nullptr;
     };
 
-    class VideoRender{
+    class VideoDecoderGPU : public VideoRender{
         public:
-            VideoRender();
-            ~VideoRender();
-            int loadVideo(const char* path);
-            void startDecodeThread();
+            VideoDecoderGPU() = default;
+            ~VideoDecoderGPU();
+            int loadVideo(const char* path, void *data) override;
+            void startDecodeThread() override;
             void initMetalTextureCache(void *device);
             MetalTextureBind mapFrame(void *pixelBuffer);
             MetalFrame takeFrameFromSlot();
-            void clean();
-            void stopDecodeThread();
+            void clean() override;
+            void stopDecodeThread() override;
+            static void freeCvTexture(void *cvTexture);
 
         private:
             bool reloadReader();
@@ -40,6 +54,4 @@ namespace Render{
             std::atomic<bool> isRunning{false};
             std::thread decodeThread;
     };
-
-    void freeCvTexture(void *cvTexture);
 }

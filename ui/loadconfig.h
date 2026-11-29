@@ -4,14 +4,18 @@
 namespace UI{
     class Config{
         public:
-            Config() = default;
+            Config();
             ~Config() = default;
 
-            int loadConfig(const std::string& cfgPath);
-            int writeBack(const std::string& cfgPath);
+            int writeBack(const std::string& filePath);
+            std::string getFilePath();
+            bool isFirst();
 
-        public:
-            bool isFirst = true;
-            std::string filePath;
+        private:
+            std::string getUsrRoot();
+            bool createConfigFile();
+
+        private:
+            std::string cfgPath;
     };
 }

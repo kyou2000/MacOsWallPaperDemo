@@ -3,7 +3,7 @@
 #include "SDL3/SDL.h"
 #include "SDL3/SDL_main.h"
 #include "SDL3/SDL_metal.h"
-#include "videorender.h"
+#include "videodecoder.h"
 
 #include <chrono>
 #include <cstdint>
@@ -16,11 +16,11 @@ namespace Render{
 
             ~MetalRender()=default;
 
-            void draw(const VideoRender& render);
+            void draw(const VideoDecoderGPU& render);
 
             void destroy();
 
-            void init(SDL_Window* window_, VideoRender& videoRenderer);
+            void init(SDL_Window* window_, VideoDecoderGPU& videoRenderer);
 
         private:
             void createDevice();

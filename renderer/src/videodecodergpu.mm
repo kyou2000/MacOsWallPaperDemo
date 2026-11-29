@@ -1,6 +1,6 @@
 #import <AVFoundation/AVFoundation.h>
 #include <chrono>
-#include "videorender.h"
+#include "videodecoder.h"
 #include <Metal/Metal.hpp>
 #include <CoreVideo/CVMetalTextureCache.h>
 #include "framesolt.h"
@@ -8,11 +8,7 @@
 using namespace Render;
 using namespace MTL;
 
-VideoRender::VideoRender(){
-
-}
-
-VideoRender::~VideoRender(){
+VideoDecoderGPU::~VideoDecoderGPU(){
     // 销毁顺序：先停止后台线程，再释放解码器、纹理缓存和未消费的帧，
     // 避免线程访问已释放的成员。
     if (!shouldStop.load()){
@@ -22,7 +18,8 @@ VideoRender::~VideoRender(){
     clean();
 }
 
-int VideoRender::loadVideo(const char* path){
+int VideoDecoderGPU::loadVideo(const char* path, void *data){
+    (void)data;
     if (!path) return -1;
     videoPath = path;
     if (reloadReader()){
@@ -31,7 +28,7 @@ int VideoRender::loadVideo(const char* path){
     return -1;
 }
 
-bool VideoRender::reloadReader(){
+bool VideoDecoderGPU::reloadReader(){
     NSError* error = nil;
     // AVAssetReader 到达 Completed 后不能再次 startReading；
     // 循环播放时必须为每一轮重新创建 reader/output。
@@ -87,7 +84,7 @@ bool VideoRender::reloadReader(){
     return true;
 }
 
-bool VideoRender::decode(){
+bool VideoDecoderGPU::decode(){
     AVAssetReader* reader = (__bridge AVAssetReader*)metalRenderer;
     AVAssetReaderTrackOutput* output = (__bridge AVAssetReaderTrackOutput*)metalRenderOutput;
 
@@ -126,7 +123,7 @@ bool VideoRender::decode(){
     return reader.status == AVAssetReaderStatusCompleted;
 }
 
-void VideoRender::startDecodeThread(){
+void VideoDecoderGPU::startDecodeThread(){
     if (decodeThread.joinable()) return;
     if (isRunning.load()) return;
     isRunning.store(true);
@@ -153,7 +150,7 @@ void VideoRender::startDecodeThread(){
 }
 
 // 映射Metal纹理
-void VideoRender::initMetalTextureCache(void *device){
+void VideoDecoderGPU::initMetalTextureCache(void *device){
     // CoreVideo 会创建新的 cache 引用，成功后必须写回成员变量。
     CVMetalTextureCacheRef cache = (CVMetalTextureCacheRef)textureCache;
     CVReturn status = CVMetalTextureCacheCreate(
@@ -166,7 +163,7 @@ void VideoRender::initMetalTextureCache(void *device){
     }
 }
 
-MetalTextureBind VideoRender::mapFrame(void *pixel){
+MetalTextureBind VideoDecoderGPU::mapFrame(void *pixel){
     MetalTextureBind textureBind{};
     if (!textureCache || !pixel) return textureBind;
     size_t width = CVPixelBufferGetWidth((CVPixelBufferRef)pixel);
@@ -197,7 +194,7 @@ MetalTextureBind VideoRender::mapFrame(void *pixel){
     return textureBind;
 }
 
-void VideoRender::clean(){
+void VideoDecoderGPU::clean(){
     stopDecodeThread();
 
     {
@@ -226,7 +223,7 @@ void VideoRender::clean(){
 }
 
 // 停止解码线程
-void VideoRender::stopDecodeThread(){
+void VideoDecoderGPU::stopDecodeThread(){
     if (!isRunning.load()) return;
     shouldStop.store(true);
     // 只有已启动且未 join 的线程才能调用 join。
@@ -237,7 +234,7 @@ void VideoRender::stopDecodeThread(){
     isRunning.store(false);
 }
 
-void VideoRender::clearFrameSlot(){
+void VideoDecoderGPU::clearFrameSlot(){
     while (true) {
         MetalFrame frame = solt.popSolt();
         if (frame.pixel == nullptr) break;
@@ -246,13 +243,13 @@ void VideoRender::clearFrameSlot(){
 }
 
     // 从槽位中取一帧；队列内部保证出队操作原子。
-MetalFrame VideoRender::takeFrameFromSlot(){
+MetalFrame VideoDecoderGPU::takeFrameFromSlot(){
     // FrameSolt 内部加锁，保证出队是原子的。
     return solt.popSolt();
 }
 
 // 产生帧插入槽位
-void VideoRender::insertFrameToSolt(void *pixel, double pts, bool startsNewTimeline){
+void VideoDecoderGPU::insertFrameToSolt(void *pixel, double pts, bool startsNewTimeline){
     if (!pixel) return;
     // // 队列满时按“丢最新帧”处理；该缓冲已经 retain，必须立即释放。
     // if (solt.pushSolt(pixel, pts) != 0) {
@@ -265,7 +262,7 @@ void VideoRender::insertFrameToSolt(void *pixel, double pts, bool startsNewTimel
     }
 }
 
-void Render::freeCvTexture(void *cvTexture){
+void VideoDecoderGPU::freeCvTexture(void *cvTexture){
     if (!cvTexture) return;
     CVMetalTextureRef cvTexture_ = static_cast<CVMetalTextureRef>(cvTexture);
     CFRelease(cvTexture_);

@@ -26,7 +26,8 @@ add_executable(WallPaperRenderer
     src/framesolt.cpp
     src/render.cpp
     src/utils.cpp
-    src/videorender.mm
+    src/videodecodergpu.mm
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ipc/ipc.cpp
 )
 
 target_include_directories(WallPaperRenderer PRIVATE
@@ -35,6 +36,7 @@ target_include_directories(WallPaperRenderer PRIVATE
     ${METALCPP_HOME}
     ${SDL_HOME}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ipc
 )
 
 target_compile_definitions(WallPaperRenderer PRIVATE USE_METAL)
@@ -55,7 +57,7 @@ target_link_libraries(WallPaperRenderer PRIVATE
 # 添加编译着色器命令以及编译产物复制到bubdle中
 if(APPLE)
     set(WALLPAPER_RENDERER_BUNDLE_PATH
-        "${CMAKE_SOURCE_DIR}/build/WallPapertest.app/Contents/MacOS/WallPaperRenderer")
+        "${CMAKE_BINARY_DIR}/WallPaper.app/Contents/MacOS/WallPaperRenderer")
     add_custom_command(
         OUTPUT "${WALLPAPER_RENDERER_BUNDLE_PATH}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -69,7 +71,7 @@ if(APPLE)
     )
 
     set(WALLPAPER_SHADER_BUNDLE_PATH
-        "${CMAKE_SOURCE_DIR}/build/WallPapertest.app/Contents/shader/background.metallib")
+        "${CMAKE_BINARY_DIR}/WallPaper.app/Contents/shader/background.metallib")
     set(WALLPAPER_SHADER_BUILD_DIR "${CMAKE_BINARY_DIR}/shader")
     set(WALLPAPER_SHADER_AIR_PATH "${WALLPAPER_SHADER_BUILD_DIR}/background.air")
     set(WALLPAPER_SHADER_METALLIB_PATH "${WALLPAPER_SHADER_BUILD_DIR}/background.metallib")

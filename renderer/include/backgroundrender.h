@@ -2,6 +2,8 @@
 #include <cstdint>
 #include <chrono>
 #include <string>
+#include "videodecoder.h"
+
 namespace Render{
     struct MetalFrame;
     struct VideoRender;
@@ -24,10 +26,16 @@ namespace Render{
             int createTexture();
             void createSampler();
             void draw();
-            void drawVideoFrame(const VideoRender& render);
-            int init(void *metalLayer, ShaderMode mod, VideoRender& videoRender);
+            void drawVideoFrame();
+            int init(void *metalLayer, ShaderMode mod);
             void destroy();
             void setExecPath(const std::string& execPath);
+            // 解码器控制
+            int initVideoDecoder(const std::string& file);
+            void cleanVideoDecoder();
+            void startDecodeThread();
+            void stopDecodeThread();
+
         private:
             bool shouldPresentFrame(const MetalFrame& frame);
         private:
@@ -43,5 +51,6 @@ namespace Render{
             double firstFramePts = 0.0;
             bool presentationClockInitialized = false;
             ShaderMode mod;
+            VideoDecoderGPU videoDecoder;
     };
 }

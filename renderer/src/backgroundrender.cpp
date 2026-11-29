@@ -1,6 +1,6 @@
 #include "backgroundrender.h"
 #include "framesolt.h"
-#include "videorender.h"
+#include "videodecoder.h"
 #include <thread>
 #include <objc/runtime.h>
 #include <Foundation/Foundation.hpp>
@@ -198,7 +198,7 @@ namespace Render{
         pool->release();
     }
 
-    void BackgroundRender::drawVideoFrame(const VideoRender& render){
+    void BackgroundRender::drawVideoFrame(){
         CA::MetalLayer *layer = static_cast<CA::MetalLayer *>(metalLayer);
         CGSize size = layer->drawableSize();
         int32_t windowHeight = static_cast<int32_t>(size.height);
@@ -217,8 +217,7 @@ namespace Render{
         }
 
         // 每次取出一帧，映射成 Metal 纹理后作为 fragment texture 0 提交给管线。
-        VideoRender& videoRenderer = const_cast<VideoRender&>(render);
-        MetalFrame curFrame = videoRenderer.takeFrameFromSlot();
+        MetalFrame curFrame = videoDecoder.takeFrameFromSlot();
         void* pixelBuffer = curFrame.pixel;
         if (!pixelBuffer) {
             pool->release();
@@ -231,10 +230,10 @@ namespace Render{
             return;
         }
 
-        MetalTextureBind frameTexture = videoRenderer.mapFrame(pixelBuffer);
+        MetalTextureBind frameTexture = videoDecoder.mapFrame(pixelBuffer);
         if (!frameTexture.mtlTexture) {
             CVPixelBufferRelease((CVPixelBufferRef)pixelBuffer);
-            if (frameTexture.cvTexture) freeCvTexture(frameTexture.cvTexture);
+            if (frameTexture.cvTexture) VideoDecoderGPU::freeCvTexture(frameTexture.cvTexture);
             pool->release();
             return;
         }
@@ -271,7 +270,7 @@ namespace Render{
             cmd->addCompletedHandler([frameTexture, pixelBuffer](MTL::CommandBuffer* commandBuffer) {
             // commit 是异步提交；帧资源必须等 command buffer 完成后再释放。
             if (pixelBuffer) CVPixelBufferRelease((CVPixelBufferRef)pixelBuffer);
-            if (frameTexture.cvTexture) freeCvTexture(frameTexture.cvTexture);
+            if (frameTexture.cvTexture) VideoDecoderGPU::freeCvTexture(frameTexture.cvTexture);
         });
         }
         
@@ -280,7 +279,7 @@ namespace Render{
         pool->release();
     }
 
-    int BackgroundRender::init(void *metalLayer, ShaderMode mod, VideoRender& videoRender){
+    int BackgroundRender::init(void *metalLayer, ShaderMode mod){
         this->metalLayer = metalLayer;
         this->mod = mod;
         if (createDevice() < 0) return -1;
@@ -292,7 +291,7 @@ namespace Render{
                 return -1;
         }
         createSampler();
-        videoRender.initMetalTextureCache(device);
+        videoDecoder.initMetalTextureCache(device);
         return 0;
     }
 
@@ -329,5 +328,21 @@ namespace Render{
 
     void BackgroundRender::setExecPath(const std::string& execPath){
         this->execPath = execPath;
+    }
+
+    int BackgroundRender::initVideoDecoder(const std::string& file){
+        videoDecoder.loadVideo(file.c_str(), nullptr);
+    }
+
+    void BackgroundRender::cleanVideoDecoder(){
+        videoDecoder.clean();
+    }
+
+    void BackgroundRender::startDecodeThread(){
+        videoDecoder.startDecodeThread();
+    }
+
+    void BackgroundRender::stopDecodeThread(){
+        videoDecoder.stopDecodeThread();
     }
 }

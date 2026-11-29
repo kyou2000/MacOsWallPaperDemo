@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WallPaper LANGUAGES CXX)
+project(WallPaper LANGUAGES CXX OBJCXX)
 
 set(SDL_HOME $ENV{SDL_HOME})
 set(STB_PATH $ENV{STB_PATH})
@@ -44,24 +44,27 @@ else()
     )
 endif()
 
-add_executable(WallPapertest
+add_executable(WallPaper
         uimain.cpp
         childprocess.cpp
         videodecode.cpp
         uiutils.cpp
-        loadconfig.cpp
+        loadconfig.mm
+        ${CMAKE_CURRENT_SOURCE_DIR}/../ipc/ipc.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../windowmannager/screen.mm
         )
 
 if(APPLE)
-    add_dependencies(WallPapertest CopyRendererToBundle CopyShaderToBundle)
+    add_dependencies(WallPaper CopyRendererToBundle CopyShaderToBundle)
 endif()
 
 if(ENABLE_LOGGING)
-    target_compile_definitions(WallPapertest PRIVATE ENABLE_LOGGING)
+    target_compile_definitions(WallPaper PRIVATE ENABLE_LOGGING)
 endif()
 
-set_target_properties(WallPapertest PROPERTIES
+set_target_properties(WallPaper PROPERTIES
     MACOSX_BUNDLE TRUE
+    OUTPUT_NAME "WallPaper"
     MACOSX_BUNDLE_GUI_IDENTIFIER "com.yourname.WallPaper"
     MACOSX_BUNDLE_BUNDLE_NAME "WallPaper"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0"
@@ -70,34 +73,30 @@ set_target_properties(WallPapertest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build"
 )
 
-target_include_directories(WallPapertest PRIVATE 
+target_include_directories(WallPaper PRIVATE 
     "${SDL_HOME}/include" 
     ${STB_PATH}
     ${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ipc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../windowmannager
     )
 
-target_link_libraries(WallPapertest PRIVATE
+target_link_libraries(WallPaper PRIVATE
     "${SDL_HOME}/build/libSDL3.dylib"
     "-Wl,-rpath,${SDL_HOME}/build"
 )
 
-if(APPLE)
-    add_custom_command(TARGET WallPapertest POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-                ${CMAKE_CURRENT_SOURCE_DIR}/../config
-                $<TARGET_BUNDLE_CONTENT_DIR:WallPapertest>/Resources/config
-    )
-endif()
-
-target_include_directories(WallPapertest PRIVATE ${FFMPEG_INCLUDE_DIRS})
-target_link_directories(WallPapertest PRIVATE ${FFMPEG_LIBRARY_DIRS})
-target_link_libraries(WallPapertest PRIVATE ${FFMPEG_LIBRARIES})
+target_include_directories(WallPaper PRIVATE ${FFMPEG_INCLUDE_DIRS})
+target_link_directories(WallPaper PRIVATE ${FFMPEG_LIBRARY_DIRS})
+target_link_libraries(WallPaper PRIVATE ${FFMPEG_LIBRARIES})
 
 if(APPLE)
-    target_compile_options(WallPapertest PRIVATE ${FFMPEG_CFLAGS_OTHER})
-    target_link_libraries(WallPapertest PRIVATE
+    target_compile_options(WallPaper PRIVATE ${FFMPEG_CFLAGS_OTHER})
+    target_link_libraries(WallPaper PRIVATE
         "-framework CoreText"
         "-framework CoreGraphics"
         "-framework CoreFoundation"
+        "-framework Foundation"
+        "-framework AppKit"
     )
 endif()

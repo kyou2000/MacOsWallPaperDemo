@@ -1,5 +1,4 @@
 #include "childprocess.h"
-#include "uihelper.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdexcept>

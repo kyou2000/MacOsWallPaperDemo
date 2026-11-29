@@ -170,7 +170,7 @@ namespace Render{
         return true;
     }
 
-    void MetalRender::draw(const VideoRender& render){
+    void MetalRender::draw(const VideoDecoderGPU& render){
         int32_t windowHeight = 0;
         int32_t windowWidth = 0;
         SDL_GetWindowSizeInPixels(window, &windowWidth, &windowHeight);
@@ -188,7 +188,7 @@ namespace Render{
         }
 
         // 每次取出一帧，映射成 Metal 纹理后作为 fragment texture 0 提交给管线。
-        VideoRender& videoRenderer = const_cast<VideoRender&>(render);
+        VideoDecoderGPU& videoRenderer = const_cast<VideoDecoderGPU&>(render);
         MetalFrame curFrame = videoRenderer.takeFrameFromSlot();
         void* pixelBuffer = curFrame.pixel;
         if (!pixelBuffer) {
@@ -205,7 +205,7 @@ namespace Render{
         MetalTextureBind frameTexture = videoRenderer.mapFrame(pixelBuffer);
         if (!frameTexture.mtlTexture) {
             CVPixelBufferRelease((CVPixelBufferRef)pixelBuffer);
-            if (frameTexture.cvTexture) freeCvTexture(frameTexture.cvTexture);
+            if (frameTexture.cvTexture) VideoDecoderGPU::freeCvTexture(frameTexture.cvTexture);
             pool->release();
             return;
         }
@@ -243,7 +243,7 @@ namespace Render{
         cmd->addCompletedHandler([frameTexture, pixelBuffer](MTL::CommandBuffer* commandBuffer) {
             // commit 是异步提交；帧资源必须等 command buffer 完成后再释放。
             if (pixelBuffer) CVPixelBufferRelease((CVPixelBufferRef)pixelBuffer);
-            if (frameTexture.cvTexture) freeCvTexture(frameTexture.cvTexture);
+            if (frameTexture.cvTexture) VideoDecoderGPU::freeCvTexture(frameTexture.cvTexture);
         });
         cmd->commit();
 
@@ -253,7 +253,7 @@ namespace Render{
 
     
 
-    void MetalRender::init(SDL_Window* window_, VideoRender& videoRenderer){
+    void MetalRender::init(SDL_Window* window_, VideoDecoderGPU& videoRenderer){
         window = window_;
         createDevice();
         bindWindow();

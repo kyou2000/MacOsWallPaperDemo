@@ -5,8 +5,6 @@
 #include <QuartzCore/QuartzCore.hpp>
 #include <Metal/Metal.hpp>
 #include <functional>
-#include <xpc/xpc.h>
-#include <dispatch/dispatch.h>
 #include <atomic>
 #include <csignal>
 #include <cerrno>
@@ -15,26 +13,26 @@
 #include <unistd.h>
 #include "backgroundrender.h"
 #include "application.h"
-#include "videorender.h"
+#include "videodecoder.h"
 #include "state.h"
+#include "ipc.h"
 
 using namespace Render;
 using namespace State;
 
+// 用于调试
 static inline void print(const char *cStr){
     NSLog(@"%s \n", cStr);
 }
 
 // C++全局变量
 static BackgroundRender  render;
-static VideoRender       videoRender;
 static std::atomic<bool> shouldQuit{false};
 static ShaderMode        mode;
 static int               ret;
 CA::MetalLayer*          cppLayer = nullptr;
-// 为了让OC循环中使用c++的函数，这里编写一个类进行回调函数注册
-static BackgroundRender* g_render = nullptr;
-static VideoRender*      g_videoRender = nullptr;
+// 为了让C++桥接OC，这里增加指针
+static BackgroundRender *g_render = nil;
 
 @interface FrameTicker : NSObject
 @property (nonatomic, strong) CADisplayLink *displayLink;
@@ -59,42 +57,6 @@ static void SignalHandler(int sig) {
     shouldQuit.store(true, std::memory_order_release);
 }
 
-// xpc通信
-void SetupXPCOnMainThread() {
-    // 1. 创建 Mach Service 连接（替换为你的实际 Service Name）
-    xpc_connection_t conn = xpc_connection_create_mach_service(
-        "com.yourapp.renderer.ipc", 
-        NULL, 
-        0
-    );
-    
-    // 2. 核心绑定：将 Event Handler 指定到主队列
-    // NSRunLoop runMode:beforeDate: 循环会自动驱动此队列
-    xpc_connection_set_target_queue(conn, dispatch_get_main_queue());
-    
-    // 3. 设置消息处理回调
-    xpc_connection_set_event_handler(conn, ^(xpc_object_t event){
-        // 此 Block 现在保证在主线程执行
-        if (xpc_get_type(event) != XPC_TYPE_DICTIONARY) return;
-        
-        // 获取到操作码
-        int64_t action = xpc_dictionary_get_int64(event, "action_code");
-
-        // 获取文件路径
-        const char* rawPath = xpc_dictionary_get_string(event, "file_path");
-        // 必须立即拷贝字符串，Block 结束后指针失效
-        std::string safePath = rawPath ? rawPath : "";
-
-        // 获取文件类型
-        int64_t file_type = xpc_dictionary_get_int64(event, "type");
-        
-        // 直接调用你的状态机（已在主线程，无需再 dispatch_async）
-        // stateMachine.HandleAction(action, safePath);
-    });
-    
-    // 4. 激活连接
-    xpc_connection_resume(conn);
-}
 
 // 创建窗口函数
 static void createWallpaperWindow(){
@@ -141,9 +103,9 @@ static void init(const std::string& file, int type, const std::string& execPath)
     }
 
     if (mode == ShaderMode::ModeVideo){
-        ret = videoRender.loadVideo(file.c_str());
+        ret = render.initVideoDecoder(file);
         if (ret < 0){
-            videoRender.clean();
+            render.cleanVideoDecoder();
             return;
         }
     }
@@ -153,29 +115,28 @@ static void init(const std::string& file, int type, const std::string& execPath)
         render.setFilepath(file);
     }
 
-    ret = render.init((void *)cppLayer, mode, videoRender);
+    ret = render.init((void *)cppLayer, mode);
     if (ret < 0){
+        render.cleanVideoDecoder();
         render.destroy();
-        videoRender.clean();
         return;
     }
     
     if (mode == ShaderMode::ModeVideo){
-        videoRender.startDecodeThread();
+        render.startDecodeThread();
     }
 
-    g_render = &render;
-    g_videoRender = &videoRender;
-
     ticker = [[FrameTicker alloc] init];
+
+    g_render = &render;
     
     if (mode == ShaderMode::ModeVideo) {
         ticker.renderFunc = []() {
-            g_render->drawVideoFrame(*g_videoRender);
+            render.drawVideoFrame();
         };
     } else {
         ticker.renderFunc = []() {
-            g_render->draw();
+            render.draw();
         };
     }
 
@@ -190,12 +151,17 @@ static void clean(){
     render.destroy();
     
     if (mode == ShaderMode::ModeVideo){
-        videoRender.stopDecodeThread();
-        videoRender.clean();
+        render.stopDecodeThread();
+        render.cleanVideoDecoder();
     }
 
     [window orderOut:nil];
     window = nil;
+}
+
+// 测试通信函数
+static void hello(void *usrData){
+    printf("from child process\n");
 }
 
 void Application::run1(const std::string& file, int type, const std::string& execPath){
@@ -209,6 +175,11 @@ void Application::run1(const std::string& file, int type, const std::string& exe
             parentWatchFd = candidateFd;
         }
     }
+
+    // Ipc::IPC parentMsg(false);
+    // parentMsg.startListening(nullptr, hello);
+
+    // parentMsg.sendMsg();
 
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -225,7 +196,7 @@ void Application::run1(const std::string& file, int type, const std::string& exe
                     shouldQuit.store(true, std::memory_order_release);
                     // 如果接收到停止信号立即停止解码线程
                     if (mode == ShaderMode::ModeVideo){
-                        videoRender.stopDecodeThread();
+                        render.stopDecodeThread();
                     }
                     break;
                 }
@@ -238,5 +209,6 @@ void Application::run1(const std::string& file, int type, const std::string& exe
 
         clean();
     }
-}
 
+    // parentMsg.clean();
+}

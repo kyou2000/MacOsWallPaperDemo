@@ -24,8 +24,8 @@ namespace Render{
         SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 
         // 视频解码器
-        VideoRender videoRender;
-        videoRender.loadVideo("../video/test.mp4");
+        VideoDecoderGPU videoRender;
+        videoRender.loadVideo("../video/test.mp4", nullptr);
 
         MetalRender render;
         render.init(window, videoRender);
