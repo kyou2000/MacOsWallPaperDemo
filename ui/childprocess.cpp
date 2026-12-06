@@ -2,16 +2,13 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdexcept>
+#include <iostream>
 #include <thread>
 #include <chrono>
 
 namespace UI{
-namespace {
-    constexpr int kParentWatchFd = 3;
-}
-
     int ChildProcess::lunch(const std::string& program,
-               const std::vector<std::string>& args){
+               const std::vector<std::string>& args, int kParentWatchFd){
         if (isRunning()){
             return 0;
         }
@@ -47,8 +44,9 @@ namespace {
         bool useParentPipe = pipe(parentPipe) == 0;
         if (useParentPipe){
             int flags = fcntl(parentPipe[0], F_GETFL);
+
             if (flags == -1 ||
-                fcntl(parentPipe[0], F_SETFL, flags | O_NONBLOCK) == -1){
+                fcntl(parentPipe[0], F_SETFL, flags) == -1){
                 close(parentPipe[0]);
                 close(parentPipe[1]);
                 useParentPipe = false;
@@ -56,7 +54,13 @@ namespace {
         }
 
         if (useParentPipe){
-            if (posix_spawn_file_actions_init(&actions) != 0){
+            int flags = fcntl(parentPipe[1], F_GETFD);
+            if (flags == -1 ||
+                fcntl(parentPipe[1], F_SETFD, flags | FD_CLOEXEC) == -1){
+                close(parentPipe[0]);
+                close(parentPipe[1]);
+                useParentPipe = false;
+            } else if (posix_spawn_file_actions_init(&actions) != 0){
                 close(parentPipe[0]);
                 close(parentPipe[1]);
                 useParentPipe = false;
@@ -64,7 +68,6 @@ namespace {
                 useActions = true;
                 posix_spawn_file_actions_adddup2(&actions, parentPipe[0],
                                                  kParentWatchFd);
-                posix_spawn_file_actions_addclose(&actions, parentPipe[0]);
                 posix_spawn_file_actions_addclose(&actions, parentPipe[1]);
             }
         }
@@ -154,5 +157,18 @@ namespace {
             return true;
         }
         return false;
+    }
+
+    ssize_t ChildProcess::sendMsg(void *data, size_t size){
+        if (parentPipe_ == -1 || !isRunning()){
+            return -1;
+        }
+        char *msg = (char *)data;
+        ssize_t written = write(parentPipe_, data, size);
+        if (written == -1 && errno == EPIPE){
+            close(parentPipe_);
+            parentPipe_ = -1;
+        }
+        return written;
     }
 }

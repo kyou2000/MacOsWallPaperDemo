@@ -1,0 +1,9 @@
+#pragma once
+
+// 定义一些操作码，用于信息传递
+#define EXEC_STOP_WALLPAPER 0x00000000 // 停止
+#define EXEC_EXIT_WALLPAPER 0x00000001 // 退出程序
+#define EXEX_SWITCH_WALLPAPER_STATIC 0x00000002 // 切换图片壁纸
+#define EXEX_SWITCH_WALLPAPER_DYNAMIC 0x00000003 // 切换动态壁纸
+#define EXEC_RECEIVE_CONTEXT 0x00000004 // 获取当前渲染程序的Context
+#define EXEC_WALLPAPER_RUNNING 0x00000005 // 开始运行壁纸

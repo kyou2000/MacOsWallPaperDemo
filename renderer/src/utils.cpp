@@ -25,12 +25,13 @@ namespace Render{
         return buffer;
     }
 
-    // jpg格式使用
-    static inline void addAlpha(void *data, uint32_t hight, uint32_t width){
-        const uint32_t dataSize = hight * width;
-        uint32_t *img = reinterpret_cast<uint32_t *>(data);
-        for (uint32_t i = 0; i < dataSize; i++){
-            img[i] = img[i] | 0xff000000;
+    // stb 输出 RGBA，Metal drawable 使用 BGRA，这里交换 RGB 分量。
+    static inline void convertRgbaToBgra(void *data, uint32_t height, uint32_t width){
+        const uint32_t pixelCount = height * width;
+        unsigned char *pixels = reinterpret_cast<unsigned char *>(data);
+        for (uint32_t i = 0; i < pixelCount; ++i){
+            unsigned char *pixel = pixels + i * 4;
+            std::swap(pixel[0], pixel[2]);
         }
     }
 
@@ -42,7 +43,7 @@ namespace Render{
             printf("can not load image !\n");
             return -1;
         }
-        addAlpha(data, h, w);
+        convertRgbaToBgra(data, h, w);
         image.data = data;
         image.hight = h;
         image.width = w;

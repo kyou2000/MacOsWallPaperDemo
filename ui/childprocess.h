@@ -18,11 +18,17 @@ namespace UI{
             bool isRunning() const { return pid_ > 0 && !reaped_; }
 
             int lunch(const std::string& program,
-               const std::vector<std::string>& args);
+               const std::vector<std::string>& args, int kParentWatchFd);
 
             int stop(int timeoutMs);
 
+            ssize_t sendMsg(void *data, size_t size);
+
             bool pollExit(int* exitCode);
+
+            int getFd(){
+                return parentPipe_;
+            }
 
         private:
             pid_t pid_;
