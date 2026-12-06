@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include "screen.h"
 
 namespace UI{
 struct Extent{
@@ -28,7 +29,6 @@ static inline int getFileType(const std::string_view& path){
     //  处理路径中有.bashrc这个情况
     if (dot == std::string_view::npos || 
         (slash != std::string_view::npos && dot <= slash)) {
-        // printf("no . state \n");
         return -1;
     }
 

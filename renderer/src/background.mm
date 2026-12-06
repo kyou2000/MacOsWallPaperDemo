@@ -6,11 +6,11 @@
 #include <Metal/Metal.hpp>
 #include <functional>
 #include <atomic>
-#include <csignal>
 #include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
 #include <unistd.h>
+#include "utils.h"
 #include "backgroundrender.h"
 #include "application.h"
 #include "videodecoder.h"
@@ -21,7 +21,7 @@ using namespace Render;
 using namespace State;
 
 // 用于调试
-static inline void print(const char *cStr){
+static inline void println(const char *cStr){
     NSLog(@"%s \n", cStr);
 }
 
@@ -53,20 +53,33 @@ static NSWindow*         window      = nil;
 static CAMetalLayer*     metalLayer  = nil;
 static FrameTicker*      ticker      = nil;
 
-static void SignalHandler(int sig) {
-    shouldQuit.store(true, std::memory_order_release);
-}
-
-
 // 创建窗口函数
-static void createWallpaperWindow(){
+static bool createWallpaperWindow(uint32_t screenId){
     // 窗口大小和渲染像素大小不同，需要乘缩放
-    NSScreen *screen = [NSScreen mainScreen]; // 目前只管主屏幕的
+    NSScreen *screen = nil;
+
+    // 通过屏幕ID筛选
+    for (NSScreen *screen_ in [NSScreen screens]) {
+        NSDictionary *desc = [screen_ deviceDescription];
+        NSNumber *screenNumber = [desc objectForKey:@"NSScreenNumber"];
+        if ([screenNumber unsignedIntValue] == screenId) {
+            screen = screen_;
+        }
+    }
+
+    if (!screen){
+        NSLog(@"Wallpaper screen not found: %u\n", screenId);
+        return false;
+    }
+
     NSRect screenRect = screen.frame;
     CGFloat h = screenRect.size.height;
     CGFloat w = screenRect.size.width;
     CGFloat scale = screen.backingScaleFactor;
-    NSRect rect = NSMakeRect(0, 0, w, h);
+    // 这里是用屏幕的左下角为起点
+    CGFloat screenOrgx = screenRect.origin.x;
+    CGFloat screenOrdy = screenRect.origin.y;
+    NSRect rect = NSMakeRect(screenOrgx, screenOrdy, w, h);
     window = [[NSWindow alloc]
         initWithContentRect:rect
         styleMask:NSWindowStyleMaskBorderless
@@ -93,6 +106,7 @@ static void createWallpaperWindow(){
 
     // 调用c++接口,转换为c++指针
     cppLayer = (__bridge CA::MetalLayer *)layer;
+    return true;
 }
 
 static void init(const std::string& file, int type, const std::string& execPath){
@@ -159,48 +173,22 @@ static void clean(){
     window = nil;
 }
 
-// 测试通信函数
-static void hello(void *usrData){
-    printf("from child process\n");
+static bool needStop(std::atomic<uint32_t>& state){
+    return state.load() == WALLPAPER_EXIT || state.load() == WALLPAPER_STOP || 
+                                        state.load() == WALLPAPER_SWITCH;
 }
 
-void Application::run1(const std::string& file, int type, const std::string& execPath){
-    signal(SIGINT, SignalHandler);
-    signal(SIGTERM, SignalHandler);
-
-    int parentWatchFd = -1;
-    if (const char* parentFdText = std::getenv("WALLPAPER_PARENT_FD")){
-        int candidateFd = std::atoi(parentFdText);
-        if (candidateFd >= 0 && fcntl(candidateFd, F_GETFD) != -1){
-            parentWatchFd = candidateFd;
-        }
-    }
-
-    // Ipc::IPC parentMsg(false);
-    // parentMsg.startListening(nullptr, hello);
-
-    // parentMsg.sendMsg();
-
+void Application::run1(const std::string& file, int type, 
+const std::string& execPath, std::atomic<uint32_t>& state, const ScreenInfo& info){
     @autoreleasepool {
         [NSApplication sharedApplication];
-        createWallpaperWindow();
+        if (!createWallpaperWindow(info.displayID)){
+            return;
+        }
         init(file, type, execPath);
 
         // 进入主事件循环，窗口会一直显示
-        while (!shouldQuit.load(std::memory_order_acquire)) {
-            if (parentWatchFd != -1){
-                char parentByte;
-                ssize_t parentResult = read(parentWatchFd, &parentByte, 1);
-                if (parentResult == 0 ||
-                    (parentResult < 0 && errno != EAGAIN && errno != EINTR)){
-                    shouldQuit.store(true, std::memory_order_release);
-                    // 如果接收到停止信号立即停止解码线程
-                    if (mode == ShaderMode::ModeVideo){
-                        render.stopDecodeThread();
-                    }
-                    break;
-                }
-            }
+        while (!needStop(state)){
 
             [[NSRunLoop mainRunLoop]
                 runMode:NSDefaultRunLoopMode
@@ -209,6 +197,4 @@ void Application::run1(const std::string& file, int type, const std::string& exe
 
         clean();
     }
-
-    // parentMsg.clean();
 }

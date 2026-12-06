@@ -15,7 +15,6 @@ namespace Render{
         // 统一使用 metal-cpp 创建和持有设备对象。
         device = (void *)MTL::CreateSystemDefaultDevice();
         if (!device){
-            // throw std::runtime_error("device is not support !");
             printf("device is not support ! \n");
             return -1;
         }
@@ -24,15 +23,15 @@ namespace Render{
 
     int BackgroundRender::bindWindow(){
         if (!metalLayer){
-            // throw std::runtime_error("MetalLayer error !");
             printf("MetalLayer error ! \n");
             return -1;
         }
         CA::MetalLayer* metalLayer_ = static_cast<CA::MetalLayer*>(metalLayer);
         // layer、CoreVideo 像素缓冲和 render pipeline 必须使用相同的像素格式。
         metalLayer_->setDevice(static_cast<Device *>(device));
-        // 这个格式可以接受解码视频的格式MTL::PixelFormatBGRA8Unorm
-        metalLayer_->setPixelFormat(MTL::PixelFormatBGRA8Unorm);
+        // CAMetalLayer 的 drawable 只支持 BGRA8Unorm，图片纹理单独转换为该顺序。
+        const MTL::PixelFormat layerPixelFormat = MTL::PixelFormatBGRA8Unorm;
+        metalLayer_->setPixelFormat(layerPixelFormat);
         // 设置飞行帧为3，这个性能是比较好的
         metalLayer_->setMaximumDrawableCount(backgroundMaximumDrawableCount);
         return 0;
@@ -41,7 +40,6 @@ namespace Render{
     int BackgroundRender::allocCommandQueue(){
         commandQueue = (void *)((Device *)device)->newCommandQueue();
         if (!commandQueue){
-            // throw std::runtime_error("create commandQueue error !");
             printf("create commandQueue error ! \n");
             return -1;
         }
@@ -55,7 +53,6 @@ namespace Render{
                                                                                 &pError);
 
         if (!pLibrary){
-            // throw std::runtime_error("pLibrary error !");
             printf("pLibrary error ! \n");
             return -1;
         }
@@ -68,16 +65,10 @@ namespace Render{
         pDesc->setVertexFunction(pVertexFn);
         pDesc->setFragmentFunction(pFragFn);
         // 与 CAMetalLayer / CVPixelBuffer 保持相同的 PixelFormatBGRA8Unorm 格式。
-        // 如果是图片这里需要BGRA8Unorm
-        if (mod == ShaderMode::ModeVideo){
-            pDesc->colorAttachments()->object(0)->setPixelFormat(PixelFormat::PixelFormatBGRA8Unorm);
-        } else if (mod == ShaderMode::ModePic){
-            pDesc->colorAttachments()->object(0)->setPixelFormat(MTL::PixelFormatRGBA8Unorm);
-        }
+        pDesc->colorAttachments()->object(0)->setPixelFormat(PixelFormat::PixelFormatBGRA8Unorm);
         
         renderPipelineState = ((Device *)device)->newRenderPipelineState(pDesc, &pError);
         if (!renderPipelineState){
-            // throw std::runtime_error("create renderPipelineState error !");
             printf("create renderPipelineState error ! \n");
             return -1;
         }
@@ -97,14 +88,13 @@ namespace Render{
             return -1;
         }
         TextureDescriptor* desc = MTL::TextureDescriptor::alloc()->init();
-        desc->setPixelFormat(MTL::PixelFormatRGBA8Unorm);
+        desc->setPixelFormat(MTL::PixelFormatBGRA8Unorm);
         desc->setWidth(image.width);
         desc->setHeight(image.hight);
         desc->setUsage(MTL::TextureUsageShaderRead);
 
         Texture* texture_ = ((Device *)device)->newTexture(desc);
         if (!texture_){
-            // throw std::runtime_error("create texture error !");
             printf("create texture error ! \n");
             return -1;
         }
@@ -296,6 +286,7 @@ namespace Render{
     }
 
     void BackgroundRender::destroy(){
+        presentationClockInitialized = false;
         if (sampler){
             ((SamplerState *)sampler)->release();
             sampler = nullptr;
@@ -331,7 +322,11 @@ namespace Render{
     }
 
     int BackgroundRender::initVideoDecoder(const std::string& file){
-        videoDecoder.loadVideo(file.c_str(), nullptr);
+        return videoDecoder.loadVideo(file.c_str(), nullptr);
+    }
+
+    int BackgroundRender::switchVideoDecoder(const std::string& file){
+        return videoDecoder.switchVideo(file.c_str());
     }
 
     void BackgroundRender::cleanVideoDecoder(){

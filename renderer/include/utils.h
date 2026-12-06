@@ -7,6 +7,11 @@
 #include <stdexcept>
 
 namespace Render{
+    static constexpr uint32_t WALLPAPER_RUNNING = 0;
+    static constexpr uint32_t WALLPAPER_STOP = 1;
+    static constexpr uint32_t WALLPAPER_SWITCH = 2;
+    static constexpr uint32_t WALLPAPER_EXIT = 3;
+
     struct Image{
         public:
             Image() = default;

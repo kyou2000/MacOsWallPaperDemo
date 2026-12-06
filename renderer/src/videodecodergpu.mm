@@ -28,6 +28,24 @@ int VideoDecoderGPU::loadVideo(const char* path, void *data){
     return -1;
 }
 
+int VideoDecoderGPU::switchVideo(const char* path){
+    if (!path) return -1;
+
+    bool wasRunning = isRunning.load();
+    stopDecodeThread();
+    videoPath = path;
+    clearFrameSlot();
+    if (!reloadReader()){
+        return -1;
+    }
+    nextStartsNewTimeline.store(false);
+
+    if (wasRunning){
+        startDecodeThread();
+    }
+    return 0;
+}
+
 bool VideoDecoderGPU::reloadReader(){
     NSError* error = nil;
     // AVAssetReader 到达 Completed 后不能再次 startReading；
@@ -137,7 +155,7 @@ void VideoDecoderGPU::startDecodeThread(){
             while (!shouldStop.load()) {
                 // decode() 返回 true 表示读完整轮视频；
                 // 重建 reader 后继续下一轮，从而实现循环播放。
-                bool need_decode = decode() && !shouldStop.load() && reloadReader();
+                bool need_decode = decode() && !shouldStop.load() && reloadReader() && !shouldSwitch.load();
                 if (need_decode) {
                     nextStartsNewTimeline.store(true);
                     continue;

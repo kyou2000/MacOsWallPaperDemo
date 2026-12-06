@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <vector>
 
-
 namespace UI{
     struct VideoFrame{
         int height;
@@ -78,5 +77,27 @@ namespace UI{
             std::atomic<bool> running{false};
             std::atomic<bool> decodeFinished{true};
             FarmeBuffer buffer;
+    };
+
+    // 为减少UI的内存占用，动态壁纸只显示首帧画面
+    class WallPaperView{
+        public:
+            WallPaperView() = default;
+            ~WallPaperView() = default;
+
+        public:
+            // 异步获取视频帧，非阻塞
+            void loadVidoeFrame(const std::string& path); 
+            bool frameIsReady();
+
+            VideoFrame getVidoeFrame();
+
+        private:
+            void decode(const std::string& path);
+
+        private:
+            VideoFrame videoFrame;
+            std::atomic<bool> frameLoadReady {false};
+            std::thread decodeThread;
     };
 }

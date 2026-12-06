@@ -37,6 +37,7 @@ target_include_directories(WallPaperRenderer PRIVATE
     ${SDL_HOME}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty
     ${CMAKE_CURRENT_SOURCE_DIR}/../ipc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../windowmannager
 )
 
 target_compile_definitions(WallPaperRenderer PRIVATE USE_METAL)

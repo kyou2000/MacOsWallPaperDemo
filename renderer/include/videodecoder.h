@@ -28,6 +28,7 @@ namespace Render{
             VideoDecoderGPU() = default;
             ~VideoDecoderGPU();
             int loadVideo(const char* path, void *data) override;
+            int switchVideo(const char* path);
             void startDecodeThread() override;
             void initMetalTextureCache(void *device);
             MetalTextureBind mapFrame(void *pixelBuffer);

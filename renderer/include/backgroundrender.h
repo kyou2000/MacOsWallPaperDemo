@@ -32,6 +32,7 @@ namespace Render{
             void setExecPath(const std::string& execPath);
             // 解码器控制
             int initVideoDecoder(const std::string& file);
+            int switchVideoDecoder(const std::string& file);
             void cleanVideoDecoder();
             void startDecodeThread();
             void stopDecodeThread();

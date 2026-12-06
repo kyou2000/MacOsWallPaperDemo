@@ -24,6 +24,13 @@ struct Button {
     const char* label = "";
 };
 
+struct ScreenDropdown {
+    SDL_FRect bounds{};
+    bool expanded = false;
+    int selectedIndex = 0;
+    int hoverIndex = -1;
+};
+
 Button MakeOpenFileButton(){
     Button button{{16.0f, 48.0f, 82.0f, 28.0f},
                   SDL_Color{255, 255, 255, 34}, SDL_Color{255, 255, 255, 64},
@@ -38,6 +45,17 @@ Button MakeCloseButton(float){
                   SDL_Color{77, 22, 21, 245}};
     button.isClose = true;
     return button;
+}
+
+SDL_FRect MakeScreenDropdownBounds(){
+    return {108.0f, 56.0f, 108.0f, 30.0f};
+}
+
+ScreenDropdown MakeScreenDropdown(int selectedIndex){
+    ScreenDropdown dropdown;
+    dropdown.bounds = MakeScreenDropdownBounds();
+    dropdown.selectedIndex = selectedIndex;
+    return dropdown;
 }
 
 Button MakeMinimizeButton(float){
@@ -257,36 +275,39 @@ void DrawChineseLabel(SDL_Renderer* renderer, const char* text,
     const int surfaceWidth = static_cast<int>(std::ceil(textWidth));
     const int surfaceHeight = static_cast<int>(
         std::ceil(ascent + descent + leading));
-    // 5. 按测量结果创建一块每像素 4 字节的内存位图。
-    const size_t bytesPerRow = static_cast<size_t>(surfaceWidth) * 4;
-    std::vector<uint8_t> bitmap(bytesPerRow * surfaceHeight, 0);
-
-    // 6. 用这块内存创建 RGB 位图上下文，后续 CoreText 直接绘制到里面。
-    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-    CGContextRef bitmapContext = CGBitmapContextCreate(
-        bitmap.data(), surfaceWidth, surfaceHeight, 8, bytesPerRow,
-        colorSpace,
-        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host);
-    CGColorSpaceRelease(colorSpace);
-    if (!bitmapContext){
+    const size_t maskBytesPerRow = static_cast<size_t>(surfaceWidth);
+    std::vector<uint8_t> mask(maskBytesPerRow * surfaceHeight, 0);
+    CGContextRef maskContext = CGBitmapContextCreate(
+        mask.data(), surfaceWidth, surfaceHeight, 8, maskBytesPerRow,
+        nullptr, kCGImageAlphaOnly);
+    if (!maskContext){
         CFRelease(line);
         return;
     }
 
-    // 7. 设置文字颜色；由于 bitmap 默认就是 top-left 坐标，
-    //    不需要再做 Y 轴翻转。
-    CGContextSetRGBFillColor(bitmapContext, color.r / 255.0,
-                             color.g / 255.0, color.b / 255.0,
-                             color.a / 255.0);
-    // 8. 从左下角基线处绘制一行文字。
-    CTLineDraw(line, bitmapContext);
-    CGContextFlush(bitmapContext);
+    CGContextSetRGBFillColor(maskContext, 1.0, 1.0, 1.0, 1.0);
+    CGContextSetShouldSmoothFonts(maskContext, false);
+    CTLineDraw(line, maskContext);
+    CGContextFlush(maskContext);
+    CFRelease(maskContext);
 
-    // 9. 把 CoreText 产生的 ARGB 位图包装成 SDL Surface。
-    SDL_Surface* textSurface = SDL_CreateSurfaceFrom(
-        surfaceWidth, surfaceHeight, SDL_PIXELFORMAT_ARGB8888,
-        bitmap.data(), static_cast<int>(bytesPerRow));
+    SDL_Surface* textSurface = SDL_CreateSurface(
+        surfaceWidth, surfaceHeight, SDL_PIXELFORMAT_RGBA32);
     if (textSurface){
+        SDL_LockSurface(textSurface);
+        const uint8_t* maskPixels = mask.data();
+        uint8_t* surfacePixels = static_cast<uint8_t*>(textSurface->pixels);
+        for (int y = 0; y < surfaceHeight; ++y){
+            for (int x = 0; x < surfaceWidth; ++x){
+                const uint8_t glyphAlpha = maskPixels[y * maskBytesPerRow + x];
+                uint8_t* pixel = surfacePixels + y * textSurface->pitch + x * 4;
+                pixel[0] = color.r;
+                pixel[1] = color.g;
+                pixel[2] = color.b;
+                pixel[3] = static_cast<uint8_t>(glyphAlpha * color.a / 255);
+            }
+        }
+        SDL_UnlockSurface(textSurface);
         SDL_SetSurfaceBlendMode(textSurface, SDL_BLENDMODE_BLEND);
         SDL_Texture* textTexture =
             SDL_CreateTextureFromSurface(renderer, textSurface);
@@ -308,8 +329,6 @@ void DrawChineseLabel(SDL_Renderer* renderer, const char* text,
         }
     }
 
-    // 13. 释放 CoreText/CoreGraphics 资源，避免内存泄漏。
-    CFRelease(bitmapContext);
     CFRelease(line);
 }
 
@@ -336,7 +355,8 @@ SDL_HitTestResult WindowHitTest(SDL_Window* window,
     if (Contains(closeButton.bounds, windowPoint) ||
         Contains(minimizeButton.bounds, windowPoint) ||
         Contains(fullscreenButton.bounds, windowPoint) ||
-        Contains(openFileButton.bounds, windowPoint)){
+        Contains(openFileButton.bounds, windowPoint) ||
+        Contains(MakeScreenDropdownBounds(), windowPoint)){
         return SDL_HITTEST_NORMAL;
     }
 
@@ -403,6 +423,69 @@ struct FileSelectionState {
     std::string selectedFile;
     std::mutex fileMtx;
 };
+
+void DrawScreenDropdown(SDL_Renderer* renderer, const ScreenDropdown& dropdown,
+                        int screenCount){
+    const SDL_Color normal{18, 20, 26, 245};
+    const SDL_Color border{236, 238, 244, 36};
+    const SDL_Color menuColor{28, 31, 39, 250};
+    const SDL_Color menuHoverColor{64, 70, 84, 250};
+    const SDL_Color arrowColor{236, 238, 244, 230};
+    const std::string selectedText =
+        "屏幕 " + std::to_string(dropdown.selectedIndex + 1);
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, normal.r, normal.g, normal.b, normal.a);
+    SDL_RenderFillRect(renderer, &dropdown.bounds);
+    SDL_SetRenderDrawColor(renderer, border.r, border.g, border.b, border.a);
+    SDL_RenderRect(renderer, &dropdown.bounds);
+
+    const SDL_FRect labelBounds{
+        dropdown.bounds.x,
+        dropdown.bounds.y + (dropdown.bounds.h - 27.0f) * 0.5f,
+        dropdown.bounds.w,
+        27.0f
+    };
+    DrawChineseLabel(renderer, selectedText.c_str(), labelBounds, arrowColor);
+
+    if (!dropdown.expanded || screenCount <= 0){
+        return;
+    }
+
+    const SDL_FRect menuBounds{
+        dropdown.bounds.x,
+        dropdown.bounds.y + dropdown.bounds.h + 4.0f,
+        dropdown.bounds.w,
+        static_cast<float>(screenCount) * 32.0f
+    };
+    SDL_SetRenderDrawColor(renderer, menuColor.r, menuColor.g,
+                           menuColor.b, menuColor.a);
+    SDL_RenderFillRect(renderer, &menuBounds);
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 48);
+    SDL_RenderRect(renderer, &menuBounds);
+
+    for (int index = 0; index < screenCount; ++index){
+        SDL_FRect optionBounds{
+            menuBounds.x + 4.0f,
+            menuBounds.y + 4.0f + index * 32.0f,
+            menuBounds.w - 8.0f,
+            28.0f
+        };
+        const bool selected = index == dropdown.selectedIndex;
+        if (index == dropdown.hoverIndex){
+            SDL_SetRenderDrawColor(renderer, menuHoverColor.r, menuHoverColor.g,
+                                   menuHoverColor.b, menuHoverColor.a);
+            SDL_RenderFillRect(renderer, &optionBounds);
+        } else if (selected){
+            SDL_SetRenderDrawColor(renderer, 46, 50, 60, 250);
+            SDL_RenderFillRect(renderer, &optionBounds);
+        }
+
+        const std::string optionText =
+            "屏幕 " + std::to_string(index + 1);
+        DrawChineseLabel(renderer, optionText.c_str(), optionBounds, arrowColor);
+    }
+}
 
 // 文件选择窗口回调函数
 void SDLCALL HandleSelectedFile(void* userData, const char* const* fileList, int){
