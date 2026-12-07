@@ -97,6 +97,7 @@ static std::atomic<bool> tag = {false};
 static std::thread task;
 static ScreenContext *curContext = nullptr;
 static int curContextIndex = 0;
+static bool isContextChange = false;
 
 static bool shouldPresentFrame(const VideoFrame& frame){
     const auto curTimes = std::chrono::steady_clock::now();
@@ -317,34 +318,46 @@ int main(int argc, char* argv[]){
         {
             std::lock_guard<std::mutex> lock(fileSelection.fileMtx);
             if (fileSelection.requested){
-                fileSelection.requested = false;
                 curContext->preFile = curContext->curFile;
                 curContext->curFile = fileSelection.selectedFile;
-               
-                // 确定文件是静态图还是视频
-                curContext->type = getFileType(curContext->curFile);
-                if (curContext->type < 0 && !fileIsExist(curContext->curFile)){
+                curContext->isFirst = false;
+            }
+        }
+
+        if (fileSelection.requested || isContextChange){
+            if (fileSelection.requested){
+                fileSelection.requested = false;
+            } 
+
+            if (isContextChange){
+                isContextChange = false;
+            }
+
+            // 确定文件是静态图还是视频
+            curContext->type = getFileType(curContext->curFile);
+            if (curContext->type < 0 && !fileIsExist(curContext->curFile)){
+                if (!curContext->isFirst){
                     DrawMessageWindow("文件加载异常 !", window);
                 }
-                DestroyPreviewTexture(&previewTexture, &previewTextureWidth,
-                                      &previewTextureHeight);
-                if (curContext->type == WALLPAPER_DYNAMIC){
-                    // 
-                } else if (curContext->type == WALLPAPER_STATIC){
-                    if (!task.joinable() && !tag.load()){
-                        task = std::thread([&buffer, path = curContext->curFile]{
-                            freeImage(buffer);
-                            loadImage(buffer, path);
-                            tag.store(true);
-                        });
-                    }
-                } 
-                // 清理之前的预览播放解码
-                viewDecode.stopDecodeThread();
-                isFirstFrame = true;
-                if (curContext->type == WALLPAPER_DYNAMIC){
-                    viewDecode.startDecodeThread(curContext->curFile);
+            }
+            DestroyPreviewTexture(&previewTexture, &previewTextureWidth,
+                                    &previewTextureHeight);
+            if (curContext->type == WALLPAPER_DYNAMIC){
+                // 
+            } else if (curContext->type == WALLPAPER_STATIC){
+                if (!task.joinable() && !tag.load()){
+                    task = std::thread([&buffer, path = curContext->curFile]{
+                        freeImage(buffer);
+                        loadImage(buffer, path);
+                        tag.store(true);
+                    });
                 }
+            } 
+            // 清理之前的预览播放解码
+            viewDecode.stopDecodeThread();
+            isFirstFrame = true;
+            if (curContext->type == WALLPAPER_DYNAMIC){
+                viewDecode.startDecodeThread(curContext->curFile);
             }
         }
 
@@ -370,15 +383,8 @@ int main(int argc, char* argv[]){
                 // 切换屏幕上下文
                 curContextIndex = screenDropdownHoverIndex;
                 curContext = &ctx[curContextIndex];
-                DestroyPreviewTexture(&previewTexture,
-                                      &previewTextureWidth,
-                                      &previewTextureHeight);
-                viewDecode.stopDecodeThread();
+                isContextChange = true;
                 isFirstFrame = true;
-                if (curContext->type == WALLPAPER_DYNAMIC &&
-                    !(curContext->curFile == "")){
-                    viewDecode.startDecodeThread(curContext->curFile);
-                }
                 screenDropdownExpanded = false;
 
             } else if (screenDropdownHover && !screenDropdownExpanded){
@@ -427,7 +433,6 @@ int main(int argc, char* argv[]){
                             isFirstFrame = true;
                         }
 
-                        // std::cout << "cur file = " <<  curContext->curFile << std::endl;
                         if (!sendSwitchMessage(curContext->process, curContext->type, curContext->curFile)){
                             printf("play error !\n");
                         }
